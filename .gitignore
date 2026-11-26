@@ -20,3 +20,6 @@ polymarket-grok-desk/config.toml
 polymarket-grok-desk/data/
 polymarket-grok-desk/STOP
 __pycache__/
+
+# zil-backtest/: downloaded klines and per-run trade dumps.
+zil-backtest/data/
