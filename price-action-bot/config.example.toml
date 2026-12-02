@@ -4,6 +4,7 @@
 [general]
 mode = "paper"        # paper | live  (live는 execution.assert_live_allowed의 모든 잠금을 통과해야 함)
 data_dir = "data"
+holdout_from = "2026-01-01"  # 이 날짜 이후 봉은 P3 전까지 잠금 ("" = 끄기)
 
 [strategy]
 htf_minutes = 240     # 질문 1(방향)을 판단하는 상위 시간봉
@@ -16,6 +17,8 @@ reaction_bars = 3     # [튜닝] 첫 터치 후 반응 캔들을 기다리는 �
 fvg_max_age_bars = 96 # 무장된 빈칸의 유효 기간 (15분봉 96개 = 하루)
 stop_buffer_atr = 0.1 # [튜닝] 손절 = 빈칸 끝 - ATR x 이 값
 rr = 3.0              # 목표 = 진입 + 3 x 위험폭
+entry_mode = "next_open"  # next_open(다음 봉 시가 시장가) | limit_mid(빈칸 중간 지정가)
+limit_valid_bars = 4  # limit_mid: 이 봉 수 안에 안 채워지면 취소
 allow_short = true
 
 [costs]               # 기본값: CME 마이크로 금(MGC). IBKR 최신 수수료로 확인하세요.
@@ -31,6 +34,7 @@ risk_pct = 0.005      # 1회 위험 = 자산의 0.5%
 daily_loss_limit_r = 2.0
 max_loss_streak = 6
 min_risk_to_cost = 8.0  # 1계약 위험금액이 왕복 비용의 8배 미만이면 건너뜀
+min_risk_usd = 0.0    # 0보다 크면 위 배수 대신 이 금액을 최소 위험으로 씀
 max_positions = 1
 fractional = false     # 연구용: 소수 계약 허용(모든 신호를 R로 측정). 모의·실거래에는 쓰지 않음
 # 진입 금지: [요일(0=월), "시작 HH:MM UTC", "끝 HH:MM UTC"]

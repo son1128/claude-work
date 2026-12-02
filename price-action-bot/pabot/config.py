@@ -24,6 +24,8 @@ class StrategyConfig:
     fvg_max_age_bars: int = 96  # armed gap expires after this many LTF bars
     stop_buffer_atr: float = 0.1  # TUNABLE: stop = gap far edge - buffer * ATR
     rr: float = 3.0  # target = entry + rr * risk
+    entry_mode: str = "next_open"  # next_open (market) | limit_mid (limit at the gap middle)
+    limit_valid_bars: int = 4  # limit_mid: cancel if not filled within this many bars
     allow_short: bool = True
 
 
@@ -52,6 +54,7 @@ class RiskConfig:
     daily_loss_limit_r: float = 2.0  # stop for the UTC day after -2R
     max_loss_streak: int = 6  # halt after this many losses in a row
     min_risk_to_cost: float = 8.0  # risk $ per contract must be >= this * round-trip cost
+    min_risk_usd: float = 0.0  # absolute floor instead (used by P2 so cost variants trade the same setups)
     max_positions: int = 1
     # Research only: allow fractional contracts so every signal is measured in R
     # even when the account is too small for 1 contract. Never for paper/live.
@@ -71,6 +74,7 @@ class Config:
     risk: RiskConfig = field(default_factory=RiskConfig)
     mode: str = "paper"  # paper | live  (live is gated, see execution.py)
     data_dir: str = "data"
+    holdout_from: str = "2026-01-01"  # bars from here on are locked until P3 ("" = off)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -96,4 +100,5 @@ def load(path: str | None) -> Config:
         risk=_fill(RiskConfig, raw.get("risk", {})),
         mode=general.get("mode", "paper"),
         data_dir=general.get("data_dir", "data"),
+        holdout_from=general.get("holdout_from", "2026-01-01"),
     )

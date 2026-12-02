@@ -117,10 +117,26 @@ class EndToEndTests(unittest.TestCase):
             data.save_csv(p, cs)
             cfg_path = os.path.join(d, "c.toml")
             with open(cfg_path, "w") as f:
-                f.write(f'[general]\ndata_dir = "{d}"\n[strategy]\nhtf_minutes = 60\nltf_minutes = 15\n')
+                f.write(f'[general]\ndata_dir = "{d}"\nholdout_from = ""\n[strategy]\nhtf_minutes = 60\nltf_minutes = 15\n')
             buf = io.StringIO()
             with redirect_stdout(buf):
                 self.assertEqual(cli.main(["-c", cfg_path, "backtest", p, "--json"]), 0)
                 self.assertEqual(cli.main(["-c", cfg_path, "review", p]), 0)
             self.assertIn("기대값", buf.getvalue())
             self.assertTrue(os.path.exists(os.path.join(d, "review-s.html")))
+
+    def test_holdout_is_locked_by_default(self):
+        import os
+        import tempfile
+
+        from pabot import __main__ as cli
+        from pabot import data
+        from pabot.config import Config
+
+        cs = from_closes(STAIRS)  # dated 2026-01-01, inside the default holdout
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.csv")
+            data.save_csv(p, cs)
+            with self.assertRaises(SystemExit):
+                cli._load_ltf(p, Config())
+            self.assertEqual(len(cli._load_ltf(p, Config(), unlock=True)), len(cs))

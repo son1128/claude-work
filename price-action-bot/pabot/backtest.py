@@ -10,6 +10,10 @@ Fill rules (all deliberately pessimistic):
   at that open (gap), not at the stop.
 - Target exits are limit orders: filled at the target, paying spread/2 only.
 - Commission is charged per contract per side.
+- entry_mode = "limit_mid": a limit at the gap middle rests for
+  ``limit_valid_bars`` bars and fills when the ask trades through it (no
+  slippage). On the fill bar only the stop can trigger: we cannot know whether
+  the high came before or after the fill, so a target there is not counted.
 """
 
 from __future__ import annotations
@@ -91,11 +95,24 @@ def run(candles: list[Candle], cfg: Config, keep_events: bool = True,
             res.events.append(Event("halt", idx, ts, reason=halt))
 
     for i, c in enumerate(candles):
-        # 1) enter at this bar's open
-        if pending is not None:
-            e, pending = pending, None
+        # 1) enter: market at this bar's open, or a resting limit at the gap middle
+        fill: float | None = None
+        e = pending
+        if e is not None:
             long = e.side == "long"
-            fill = c.open + half + slip if long else c.open - half - slip
+            if cfg.strategy.entry_mode == "limit_mid":
+                assert e.fvg is not None
+                lim = e.fvg.mid
+                if i - e.idx > cfg.strategy.limit_valid_bars:
+                    pending = None
+                    _skip(res, e, "limit_not_filled", i, c.ts)
+                elif long and c.low + half <= lim:  # the ask traded down to our bid
+                    fill, pending = min(c.open + half, lim), None
+                elif not long and c.high - half >= lim:
+                    fill, pending = max(c.open - half, lim), None
+            else:
+                fill, pending = (c.open + half + slip if long else c.open - half - slip), None
+        if e is not None and fill is not None:
             stop = e.stop
             assert stop is not None
             blocked = risk.blocked(c.ts)
@@ -133,7 +150,7 @@ def run(candles: list[Candle], cfg: Config, keep_events: bool = True,
                 px = pos.stop - half - slip if long else pos.stop + half + slip
                 close(pos, i, c.ts, px, "stop")
                 pos = None
-            elif hit_tgt:
+            elif hit_tgt and not (cfg.strategy.entry_mode == "limit_mid" and i == pos.entry_idx):
                 px = pos.target - half if long else pos.target + half
                 close(pos, i, c.ts, px, "target")
                 pos = None

@@ -1,0 +1,2 @@
+# Only needed for `python -m pabot fetch ibkr` (and the P4 paper executor later).
+ib_async>=1.0.3

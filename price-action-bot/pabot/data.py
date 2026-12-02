@@ -8,6 +8,10 @@ Sources
 - ``dukascopy``: spot XAUUSD 1-minute BID candles, one file per day. Closer to
   real gold but heavily rate-limited (HTTP 429); the downloader sleeps between
   requests and caches every day file so it can be resumed.
+- ``histdata``: histdata.com XAUUSD 1-minute bars (spot gold), one zip per
+  year (one per month for the current year). Timestamps there are EST
+  without daylight saving (UTC-5); they are converted to UTC here. This is the
+  P2 dataset until IBKR MGC bars are available.
 - CSV: anything else, e.g. IBKR historical bars for MGC (planned for P2).
   Columns: ts,open,high,low,close,volume with ts = bar open, unix seconds UTC.
 """
@@ -15,13 +19,17 @@ Sources
 from __future__ import annotations
 
 import csv
+import io
 import json
+import re
 import lzma
 import os
 import struct
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Iterable
 
@@ -38,8 +46,13 @@ class FetchError(RuntimeError):
         self.status = status
 
 
-def http_get(url: str, timeout: float = 20.0) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def http_get(url: str, timeout: float = 60.0, form: dict[str, str] | None = None,
+             referer: str | None = None) -> bytes:
+    headers = {"User-Agent": USER_AGENT}
+    if referer:
+        headers["Referer"] = referer
+    body = urllib.parse.urlencode(form).encode() if form is not None else None
+    req = urllib.request.Request(url, data=body, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
@@ -178,6 +191,60 @@ def fetch_dukascopy(symbol: str, start: date, end: date, cache_dir: str,
             out.extend(decode_dukascopy_day(f.read(), d, point))
         log(f"  dukascopy {symbol} {d}: total {len(out):,} bars")
         d += timedelta(days=1)
+    return clean(out)
+
+
+# -- histdata.com ---------------------------------------------------------
+HISTDATA = "https://www.histdata.com"
+_EST = timezone(timedelta(hours=-5))  # histdata: EST, no daylight saving
+
+
+def parse_histdata_csv(text: str) -> list[Candle]:
+    """Lines like ``20250101 180000;2625.098;2626.005;2624.355;2625.048;0``."""
+    out = []
+    for line in text.splitlines():
+        parts = line.strip().split(";")
+        if len(parts) < 5:
+            continue
+        dt = datetime.strptime(parts[0], "%Y%m%d %H%M%S").replace(tzinfo=_EST)
+        o, h, lo, c = (float(x) for x in parts[1:5])
+        out.append(Candle(int(dt.timestamp()), o, h, lo, c, float(parts[5]) if len(parts) > 5 else 0.0))
+    return out
+
+
+def fetch_histdata(symbol: str, periods: list[str], cache_dir: str,
+                   get: Callable[..., bytes] = http_get, pause: float = 5.0,
+                   sleep: Callable[[float], None] = time.sleep,
+                   log: Callable[[str], None] = print) -> list[Candle]:
+    """``periods``: "2024" for a whole past year, "2026-03" for a month of the
+    current year (histdata only publishes those monthly)."""
+    os.makedirs(cache_dir, exist_ok=True)
+    out: list[Candle] = []
+    pair = symbol.lower()
+    for per in periods:
+        path = os.path.join(cache_dir, f"histdata_{symbol}_{per}.zip")
+        if not os.path.exists(path):
+            year, _, month = per.partition("-")
+            page = f"{HISTDATA}/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/{pair}/{year}"
+            if month:
+                page += f"/{int(month)}"
+            html = get(page).decode("utf-8", "replace")
+            m = re.search(r'name="tk" id="tk" value="([0-9a-f]+)"', html)
+            if not m:
+                raise FetchError(page, None, "download token not found (no data for this period?)")
+            form = {"tk": m.group(1), "date": year, "datemonth": year + (f"{int(month):02d}" if month else ""),
+                    "platform": "ASCII", "timeframe": "M1", "fxpair": symbol.upper()}
+            raw = get(f"{HISTDATA}/get.php", form=form, referer=page)
+            if not raw.startswith(b"PK"):
+                raise FetchError(page, None, "response is not a zip")
+            with open(path, "wb") as f:
+                f.write(raw)
+            sleep(pause)
+        with zipfile.ZipFile(path) as z:
+            name = next(n for n in z.namelist() if n.lower().endswith(".csv"))
+            bars = parse_histdata_csv(io.TextIOWrapper(z.open(name), encoding="utf-8").read())
+        out.extend(bars)
+        log(f"  histdata {symbol} {per}: {len(bars):,} bars (total {len(out):,})")
     return clean(out)
 
 

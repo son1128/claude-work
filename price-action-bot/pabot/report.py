@@ -14,6 +14,16 @@ def _date(ts: int) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") if ts else "-"
 
 
+def _ci(rs: list[float]) -> tuple[float, float]:
+    n = len(rs)
+    if n < 2:
+        return (math.nan, math.nan)
+    m = sum(rs) / n
+    sd = math.sqrt(sum((r - m) ** 2 for r in rs) / (n - 1))
+    h = 1.96 * sd / math.sqrt(n)
+    return (m - h, m + h)
+
+
 def max_streak(rs: list[float]) -> int:
     best = cur = 0
     for r in rs:
@@ -69,6 +79,8 @@ def summarize(res: Result, mc: bool = True) -> dict[str, Any]:
         "avg_win_r": avg_w,
         "avg_loss_r": avg_l,
         "expectancy_r": sum(rs) / n if n else 0.0,
+        # normal-approximation 95% interval of the mean R: is it even distinguishable from 0?
+        "expectancy_ci95": _ci(rs),
         "total_r": sum(rs),
         # win rate needed to break even with the ACTUAL average win/loss (costs included)
         "breakeven_win_rate": (-avg_l / (avg_w - avg_l)) if wins and losses else math.nan,
@@ -104,7 +116,7 @@ def format_text(s: dict[str, Any], g: dict[str, Any] | None = None) -> str:
         f"신호 / 거래     {s['signals']} / {s['trades']}",
         f"승률            {pct(s['win_rate'])}   (손익분기 {pct(s['breakeven_win_rate'])}, 실제 평균 손익 기준)",
         f"평균 이익/손실  {s['avg_win_r']:+.2f}R / {s['avg_loss_r']:+.2f}R",
-        f"기대값          {s['expectancy_r']:+.3f}R / 거래   (합계 {s['total_r']:+.1f}R)",
+        f"기대값          {s['expectancy_r']:+.3f}R / 거래   (95% 구간 {s['expectancy_ci95'][0]:+.2f} ~ {s['expectancy_ci95'][1]:+.2f}, 합계 {s['total_r']:+.1f}R)",
         f"Profit factor   {s['profit_factor']:.2f}" if not math.isnan(s["profit_factor"]) else "Profit factor   -",
         f"최장 연패       {s['max_loss_streak']}   최대 낙폭 {s['max_drawdown_r']:.1f}R   연패 정지 {s['streak_halts']}회",
         f"최종 자산       ${s['final_equity']:,.0f}",

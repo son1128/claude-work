@@ -105,3 +105,46 @@ class ReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LimitEntryTests(unittest.TestCase):
+    def go(self, rows, at, **kw):
+        c = cfg()
+        c.strategy.entry_mode = "limit_mid"
+        c.strategy.limit_valid_bars = kw.get("valid", 2)
+        return backtest.run(bars(rows), c, engine=FakeEngine(at), risk=RiskManager(c.risk, c.costs, news=[]))
+
+    def test_fills_at_gap_middle_when_ask_reaches_it(self):
+        # gap 98-99 -> limit 98.5; bar 2 low 98.3 + half spread 0.1 = 98.4 <= 98.5
+        res = self.go([FLAT, FLAT, (100, 100.2, 98.3, 99), (99, 110, 98.9, 109)], {0: 97.0})
+        t = res.trades[0]
+        self.assertEqual(t.entry_idx, 2)
+        self.assertAlmostEqual(t.entry, 98.5)
+        self.assertAlmostEqual(t.target, 98.5 + 3 * 1.5)
+        self.assertEqual((t.exit_idx, t.exit_reason), (3, "target"))
+
+    def test_target_not_counted_on_the_fill_bar(self):
+        res = self.go([FLAT, (100, 104, 98.3, 103.5), FLAT], {0: 97.0})
+        self.assertEqual(res.trades[0].exit_reason, "open_at_end")
+
+    def test_expires_unfilled(self):
+        res = self.go([FLAT, FLAT, FLAT, FLAT, FLAT], {0: 97.0})
+        self.assertEqual(res.trades, [])
+        self.assertEqual(res.skips.get("limit_not_filled"), 1)
+
+
+class P2StudyTests(unittest.TestCase):
+    def test_study_runs_every_variant_and_renders(self):
+        from pabot import p2
+        from tests.test_signal import CFG, PULLBACK, STAIRS
+        from tests.helpers import from_closes
+
+        cs = from_closes(STAIRS + PULLBACK + [125.5, 127.5, 130, 133, 137, 141, 146])
+        c = Config(strategy=CFG, risk=RiskConfig(blackout=[], min_risk_to_cost=0))
+        rep = p2.study(cs, c)
+        self.assertEqual(set(rep["runs"]), {"account", "r", "limit", "cost0", "cost2"})
+        self.assertEqual(rep["runs"]["r"]["summary"]["trades"], 1)
+        self.assertGreater(rep["runs"]["cost0"]["summary"]["total_r"], rep["runs"]["cost2"]["summary"]["total_r"])
+        self.assertEqual(c.costs.spread, CostConfig().spread)  # variants never mutate the caller's config
+        md = p2.markdown(rep, "scenario")
+        self.assertIn("| **규칙 측정 (R, 기준)** | 1 |", md)

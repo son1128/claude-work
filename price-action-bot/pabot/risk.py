@@ -81,7 +81,8 @@ class RiskManager:
             return None, "stop_beyond_entry"
         risk_per_contract = per_unit * self.costs.multiplier
         cost = self.costs.round_trip_usd()
-        if risk_per_contract < self.cfg.min_risk_to_cost * cost:
+        floor = self.cfg.min_risk_usd if self.cfg.min_risk_usd > 0 else self.cfg.min_risk_to_cost * cost
+        if risk_per_contract < floor:
             return None, "risk_too_small_vs_cost"
         budget = self.equity * self.cfg.risk_pct
         qty = budget / (risk_per_contract + cost)

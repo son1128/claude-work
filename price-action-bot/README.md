@@ -1,4 +1,4 @@
-# price-action-bot — 「3가지 질문」 프라이스 액션 자동매매 (P1: 규칙 구현)
+# price-action-bot — 「3가지 질문」 프라이스 액션 자동매매 (P2: 백테스트)
 
 유튜브 「서태준의 매매일지」의 *가격 움직임을 읽을 줄 알면, 매매는 믿을 수 없을 만큼 단순해집니다*
 (2026-11-24)에서 말한 매매 기준을 **검증할 수 있는 코드**로 옮긴 프로젝트입니다.
@@ -16,8 +16,8 @@
 
 | 단계 | 내용 | 통과 기준 |
 |---|---|---|
-| **P1 규칙 구현** ← 지금 | 규칙을 코드로, 단위 테스트, 차트로 눈 검수 | 사람이 고른 30개 사례에서 사람 판단과 90% 이상 일치 |
-| P2 백테스트 | IBKR MGC 과거 데이터 3~5년, 비용 포함 | 거래 200건 이상, 기대값 +0.1R 이상, 승률 ≥ 손익분기 + 3%p |
+| P1 규칙 구현 | 규칙을 코드로, 단위 테스트, 차트로 눈 검수 | 사람이 고른 30개 사례에서 사람 판단과 90% 이상 일치 |
+| **P2 백테스트** ← 지금 | 금 현물 1분봉 5년(2021~2025) + IBKR MGC로 재확인, 비용 포함 | 거래 200건 이상, 기대값 +0.1R 이상, 승률 ≥ 손익분기 + 3%p |
 | P3 견고성 | 워크포워드, 파라미터 ±20%, 몬테카를로, 금·나스닥 교차 | 검증 구간 기대값이 플러스 유지 |
 | P4 모의매매 | IBKR 모의계좌(TWS/Gateway 7497 포트) 6~8주 | 결과가 백테스트 분포 안에 있음 |
 | P5 소액 실거래 | MGC 1계약, 위험 ¼ | — |
@@ -33,16 +33,35 @@ python -m pabot fetch binance --symbol PAXGUSDT --minutes 15 --days 1095   # -> 
 python -m pabot backtest data/PAXGUSDT_15m.csv --json                      # 요약 + data/backtest-*.json
 python -m pabot review   data/PAXGUSDT_15m.csv                             # -> data/review-*.html (눈 검수)
 
+# P2
+python -m pabot fetch histdata --years 2021:2025 --months 2026-01:2026-11  # -> data/XAUUSD_15m.csv (약 1분)
+python -m pabot p2 data/XAUUSD_15m.csv                                     # -> data/p2-XAUUSD_15m.md / .json
+
+# IBKR MGC (TWS 또는 IB Gateway가 켜진 PC에서)
+pip install -r requirements-ibkr.txt
+python -m pabot fetch ibkr --port 7497 --months-back 24                    # -> data/MGC_15m.csv
+python -m pabot p2 data/MGC_15m.csv
+
 cp config.example.toml config.toml && python -m pabot -c config.toml backtest data/PAXGUSDT_15m.csv
 ```
 
+### 보관 구간 잠금
+`[general] holdout_from = "2026-01-01"` 이후 봉은 `backtest`·`review`·`p2`가 자동으로 잘라냅니다.
+계획대로 P3이 끝날 때까지 마지막 구간은 열지 않습니다 (`--unlock-holdout`은 P3 최종 검증에서만).
+
 ### 데이터에 대해
+- **histdata.com XAUUSD 1분봉**(금 현물)이 P2의 기본 데이터입니다. 원본 시각은 서머타임 없는
+  미국 동부 표준시(UTC−5)라 UTC로 바꿔 저장합니다. 거래량 값은 0이지만 전략은 거래량을 쓰지 않습니다.
+- `fetch ibkr`는 만기 지난 MGC 계약까지 받아 짝수 달(유동성 월물) 기준으로 이어 붙이고, 롤오버 가격 차이를
+  과거 쪽에 더해(백어저스트) 롤오버가 가짜 갭·BOS로 보이지 않게 합니다. IBKR이 만기 계약 데이터를
+  약 2년만 보관하므로 24개월이 한계입니다. **이 저장소의 개발 환경에는 TWS가 없어 실제 접속은 아직
+  검증되지 않았습니다.** 처음 한 번은 결과 CSV를 직접 확인하세요.
 - **PAXGUSDT**(바이낸스, 금 연동 토큰)는 무료로 받을 수 있는 P1 개발용 대용품입니다. 주말에도 거래되고
   스프레드·거래량이 CME 금과 다르므로 **이 데이터의 수익 숫자를 믿으면 안 됩니다.** 규칙이 의도대로
   작동하는지 보는 용도입니다.
 - `fetch dukascopy --symbol XAUUSD`는 실제 금 현물 1분봉을 받지만 요청 제한(HTTP 429)이 심합니다.
   일별 파일을 `data/cache/`에 저장하므로 끊겨도 다시 실행하면 이어 받습니다.
-- **P2부터는 IBKR에서 받은 MGC 봉을 CSV로 넣습니다**: `ts,open,high,low,close,volume`
+- 직접 받은 다른 데이터(예: IBKR에서 내보낸 MGC 봉)도 CSV로 넣을 수 있습니다: `ts,open,high,low,close,volume`
   (`ts` = 봉 시작 시각, UTC 유닉스 초).
 
 ## 규칙 명세 (코드 = 이 표)
@@ -56,7 +75,7 @@ cp config.example.toml config.toml && python -m pabot -c config.toml backtest da
 | 어떤 빈칸을 보나 | 하위 시간봉 BOS를 만든 다리(직전 최저점 ~ BOS 봉) 안에서 생긴, 같은 방향의 빈칸만 | `signal.py` |
 | 반응 | 첫 터치 후 `reaction_bars`봉 안에 **양봉이 빈칸 중간 위에서 마감** | `fvg.py`, `signal.py` |
 | 빈칸 무효 | 빈칸 아래에서 마감 | `fvg.py` |
-| 진입 | 반응 캔들 다음 봉 시가 (시장가) | `backtest.py` |
+| 진입 | 반응 캔들 다음 봉 시가 (시장가). 비교용으로 `entry_mode = "limit_mid"`(빈칸 중간 지정가, `limit_valid_bars`봉 유효) | `backtest.py` |
 | 손절 | 빈칸 하단 − `stop_buffer_atr` × ATR | `signal.py` |
 | 목표 | 진입 + `rr`(3) × 위험폭 | `backtest.py` |
 | 무효화(CHoCH) | 상위 시간봉 마지막 HL 아래에서 **하위 시간봉이 마감**하면 그 방향 신규 진입 중단. 새 스윙이 확정될 때까지 유지 | `signal.py` |
