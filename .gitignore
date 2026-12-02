@@ -20,3 +20,9 @@ polymarket-grok-desk/config.toml
 polymarket-grok-desk/data/
 polymarket-grok-desk/STOP
 __pycache__/
+
+# price-action-bot/: local config, downloaded candles / backtest output / review pages,
+# and the kill-switch file.
+price-action-bot/config.toml
+price-action-bot/data/
+price-action-bot/STOP

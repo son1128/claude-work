@@ -1,0 +1,39 @@
+# price-action-bot 설정. 복사해서 config.toml로 쓰세요 (config.toml은 git에서 제외).
+# 값을 바꾸면 백테스트 결과 JSON에 그대로 기록됩니다.
+
+[general]
+mode = "paper"        # paper | live  (live는 execution.assert_live_allowed의 모든 잠금을 통과해야 함)
+data_dir = "data"
+
+[strategy]
+htf_minutes = 240     # 질문 1(방향)을 판단하는 상위 시간봉
+ltf_minutes = 15      # 질문 2(반응)와 진입을 보는 하위 시간봉
+swing_n_htf = 3       # [튜닝] 스윙 판정 좌우 봉 수 (상위)
+swing_n_ltf = 3       # [튜닝] 스윙 판정 좌우 봉 수 (하위)
+atr_len = 14
+fvg_min_atr = 0.3     # [튜닝] 빈칸 최소 폭 = ATR x 이 값
+reaction_bars = 3     # [튜닝] 첫 터치 후 반응 캔들을 기다리는 봉 수
+fvg_max_age_bars = 96 # 무장된 빈칸의 유효 기간 (15분봉 96개 = 하루)
+stop_buffer_atr = 0.1 # [튜닝] 손절 = 빈칸 끝 - ATR x 이 값
+rr = 3.0              # 목표 = 진입 + 3 x 위험폭
+allow_short = true
+
+[costs]               # 기본값: CME 마이크로 금(MGC). IBKR 최신 수수료로 확인하세요.
+multiplier = 10.0     # 1계약 = 10온스
+tick = 0.1
+spread = 0.1          # 호가 스프레드 (진입·청산에 절반씩)
+slippage = 0.1        # 시장가(진입·손절)에 추가로 불리하게 체결
+commission_per_side = 1.0  # USD / 계약 / 편도
+
+[risk]
+starting_equity = 10000.0
+risk_pct = 0.005      # 1회 위험 = 자산의 0.5%
+daily_loss_limit_r = 2.0
+max_loss_streak = 6
+min_risk_to_cost = 8.0  # 1계약 위험금액이 왕복 비용의 8배 미만이면 건너뜀
+max_positions = 1
+fractional = false     # 연구용: 소수 계약 허용(모든 신호를 R로 측정). 모의·실거래에는 쓰지 않음
+# 진입 금지: [요일(0=월), "시작 HH:MM UTC", "끝 HH:MM UTC"]
+blackout = [[4, "20:00", "23:59"], [5, "00:00", "23:59"], [6, "00:00", "23:59"]]
+news_file = ""        # 예: "news.csv" (한 줄에 하나, "2026-12-10T13:30" UTC)
+news_window_min = 30
